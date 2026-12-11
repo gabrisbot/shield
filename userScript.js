@@ -5,6 +5,7 @@
 (function () {
   if (window.__siteShieldInstalled) { return; }
   window.__siteShieldInstalled = true;
+  try {
 
   var BLOCK = [
     'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
@@ -234,4 +235,7 @@
     blocked: function () { return count; },
     domains: BLOCK.length
   };
+  } catch (e) {
+    try { console.log('[SiteShield] filtro parziale, errore:', e && e.message ? e.message : e); } catch (e2) {}
+  }
 })();
