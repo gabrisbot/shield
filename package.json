@@ -1,7 +1,7 @@
 {
   "name": "media-shield",
   "appName": "SiteShield",
-  "version": "1.0.3",
+  "version": "1.0.4",
   "description": "Ad and popup blocker (TizenBrew mods module)",
   "packageType": "mods",
   "websiteURL": "https://streamingcommunityz.place/",

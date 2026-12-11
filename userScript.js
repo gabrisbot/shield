@@ -231,7 +231,93 @@
     (document.head || document.documentElement).appendChild(st);
   } catch (e) {}
 
-  // 7) cursore virtuale: frecce muovono il puntatore, OK clicca sull'elemento sotto
+  // 7) navigazione a riquadri: le frecce spostano il focus tra gli elementi cliccabili (come l'OS del TV)
+  var curTile = null, lastOutline = '';
+  var CAND_SEL = 'a,button,input,select,textarea,[tabindex],[role="button"],' +
+    '[onclick],[class*="card"],[class*="item"],[class*="poster"],[class*="cover"],' +
+    '[class*="tile"],[class*="thumb"],[class*="movie"],[class*="serie"]';
+
+  function rectOf(el) {
+    var r = el.getBoundingClientRect();
+    if (r.width < 10 || r.height < 10) { return null; }
+    try {
+      var st = window.getComputedStyle(el);
+      if (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0') { return null; }
+    } catch (e) {}
+    return r;
+  }
+
+  function candidates() {
+    var out = [], i, r;
+    var nodes = document.querySelectorAll(CAND_SEL);
+    for (i = 0; i < nodes.length; i++) {
+      r = rectOf(nodes[i]);
+      if (r) { out.push({ el: nodes[i], r: r }); }
+    }
+    // seconda passata: div cliccabili riconosciuti dal cursore "pointer" (massimo 1500 nodi)
+    if (out.length < 4) {
+      var all = document.querySelectorAll('div,span,li,figure');
+      var lim = all.length > 1500 ? 1500 : all.length;
+      for (i = 0; i < lim; i++) {
+        try {
+          if (window.getComputedStyle(all[i]).cursor === 'pointer') {
+            r = rectOf(all[i]);
+            if (r) { out.push({ el: all[i], r: r }); }
+          }
+        } catch (e) {}
+      }
+    }
+    return out;
+  }
+
+  function highlight(el) {
+    if (curTile && curTile !== el) { try { curTile.style.outline = lastOutline; } catch (e) {} }
+    curTile = el;
+    if (!el) { return; }
+    try { lastOutline = el.style.outline || ''; el.style.outline = '3px solid #ff8c00'; } catch (e) {}
+    try { el.scrollIntoView(false); } catch (e) {}
+  }
+
+  function clickEl(el) {
+    if (!el) { return false; }
+    var r = el.getBoundingClientRect();
+    return clickAt(r.left + r.width / 2, r.top + r.height / 2);
+  }
+
+  function tileNav(code) {
+    var list = candidates();
+    if (!list.length) { return false; }
+    var i, base = null;
+    if (curTile && document.body.contains(curTile)) {
+      for (i = 0; i < list.length; i++) {
+        if (list[i].el === curTile) { base = list[i].r; break; }
+      }
+    }
+    if (!base) {
+      var vw0 = window.innerWidth || 1280, vh0 = window.innerHeight || 720;
+      base = { left: vw0 / 2, right: vw0 / 2, top: vh0 / 2, bottom: vh0 / 2 };
+    }
+    var bx = (base.left + base.right) / 2, by = (base.top + base.bottom) / 2;
+    var best = null, bestScore = 1e9;
+    for (i = 0; i < list.length; i++) {
+      var c = list[i];
+      if (curTile && c.el === curTile) { continue; }
+      var cx = c.r.left + c.r.width / 2, cy = c.r.top + c.r.height / 2;
+      var d1 = 0, d2 = 0;
+      if (code === 39) { if (c.r.left < base.right - 4) { continue; } d1 = c.r.left - base.right; d2 = Math.abs(cy - by); }
+      else if (code === 37) { if (c.r.right > base.left + 4) { continue; } d1 = base.left - c.r.right; d2 = Math.abs(cy - by); }
+      else if (code === 40) { if (c.r.top < base.bottom - 4) { continue; } d1 = c.r.top - base.bottom; d2 = Math.abs(cx - bx); }
+      else if (code === 38) { if (c.r.bottom > base.top + 4) { continue; } d1 = base.top - c.r.bottom; d2 = Math.abs(cx - bx); }
+      else { continue; }
+      var score = d1 + 2 * d2;
+      if (score < bestScore) { bestScore = score; best = c.el; }
+    }
+    if (!best) { return false; }
+    highlight(best);
+    return true;
+  }
+
+  // 8) cursore libero (fallback quando la pagina non ha riquadri navigabili)
   var curX = 0, curY = 0, curEl = null;
   function ensureCursor() {
     if (curEl && curEl.parentNode) { return curEl; }
@@ -241,7 +327,7 @@
     curEl.style.cssText = 'position:fixed;left:0;top:0;width:20px;height:20px;' +
       'margin:-10px 0 0 -10px;border-radius:50%;border:2px solid #fff;' +
       'background:rgba(255,140,0,.55);z-index:2147483647;pointer-events:none;' +
-      'box-shadow:0 0 6px #000';
+      'box-shadow:0 0 6px #000;display:none';
     document.body.appendChild(curEl);
     return curEl;
   }
@@ -249,6 +335,10 @@
     if (!curEl) { return; }
     curEl.style.left = curX + 'px';
     curEl.style.top = curY + 'px';
+  }
+  function showCursor(on) {
+    ensureCursor();
+    if (curEl) { curEl.style.display = on ? 'block' : 'none'; }
   }
   function initPos() {
     if (!curX && !curY) {
@@ -267,43 +357,46 @@
     try { if (typeof el.click === 'function') { el.click(); } } catch (e) {}
     return true;
   }
+
   function handleKey(code) {
-    ensureCursor();
-    initPos();
-    var step = 24;
     var w = window.innerWidth || 1280, h = window.innerHeight || 720;
     if (code === 33 || code === 427) { window.scrollBy(0, -h * 0.8); return true; }
     if (code === 34 || code === 428) { window.scrollBy(0, h * 0.8); return true; }
+    if (code === 13 || code === 32) {
+      if (curTile) { return clickEl(curTile); }
+      initPos(); showCursor(true); drawCursor();
+      return clickAt(curX, curY);
+    }
+    if (code !== 37 && code !== 38 && code !== 39 && code !== 40) { return false; }
+    if (tileNav(code)) { showCursor(false); return true; }
+    // nessun riquadro in quella direzione: si passa al cursore libero
+    ensureCursor(); initPos(); showCursor(true);
+    var step = 24;
     if (code === 37) { curX -= step; }
     else if (code === 39) { curX += step; }
-    else if (code === 38) {
-      if (curY - step < 0) { window.scrollBy(0, -120); } else { curY -= step; }
-    }
-    else if (code === 40) {
-      if (curY + step > h - 1) { window.scrollBy(0, 120); } else { curY += step; }
-    }
-    else if (code === 13 || code === 32) { return clickAt(curX, curY); }
-    else { return false; }
+    else if (code === 38) { if (curY - step < 0) { window.scrollBy(0, -120); } else { curY -= step; } }
+    else if (code === 40) { if (curY + step > h - 1) { window.scrollBy(0, 120); } else { curY += step; } }
     curX = Math.max(0, Math.min(w - 1, curX));
     curY = Math.max(0, Math.min(h - 1, curY));
     drawCursor();
     return true;
   }
+
   window.addEventListener('keydown', function (e) {
     var c = e.keyCode || e.which;
-    if (handleKey(c)) {
-      try { e.preventDefault(); e.stopPropagation(); } catch (e2) {}
-    }
+    if (handleKey(c)) { try { e.preventDefault(); e.stopPropagation(); } catch (e2) {} }
   }, true);
   window.addEventListener('mousemove', function (ev) {
-    if (ev && ev.isTrusted && curEl) { curEl.style.display = 'none'; }
+    if (ev && ev.isTrusted) { showCursor(false); }
   }, true);
 
   window.__siteShield = {
     blocked: function () { return count; },
     domains: BLOCK.length,
     keys: handleKey,
-    pos: function () { return [curX, curY]; }
+    pos: function () { return [curX, curY]; },
+    tile: function () { return curTile ? (curTile.id || curTile.className || curTile.tagName) : null; },
+    tiles: function () { return candidates().length; }
   };
 
   } catch (e) {
