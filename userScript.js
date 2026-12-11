@@ -247,26 +247,31 @@
     return r;
   }
 
+  var candCache = null, candTime = 0;
   function candidates() {
-    var out = [], i, r;
-    var nodes = document.querySelectorAll(CAND_SEL);
-    for (i = 0; i < nodes.length; i++) {
+    var now = Date.now();
+    if (candCache && (now - candTime) < 700) { return candCache; }
+    var out = [], i, r, nodes;
+    nodes = document.querySelectorAll(CAND_SEL);
+    var cap = nodes.length > 600 ? 600 : nodes.length;
+    for (i = 0; i < cap; i++) {
       r = rectOf(nodes[i]);
       if (r) { out.push({ el: nodes[i], r: r }); }
     }
-    // seconda passata: div cliccabili riconosciuti dal cursore "pointer" (massimo 1500 nodi)
     if (out.length < 4) {
-      var all = document.querySelectorAll('div,span,li,figure');
-      var lim = all.length > 1500 ? 1500 : all.length;
+      var all = document.querySelectorAll('div,li,figure');
+      var lim = all.length > 800 ? 800 : all.length;
       for (i = 0; i < lim; i++) {
         try {
-          if (window.getComputedStyle(all[i]).cursor === 'pointer') {
+          if (all[i].offsetParent && window.getComputedStyle(all[i]).cursor === 'pointer') {
             r = rectOf(all[i]);
             if (r) { out.push({ el: all[i], r: r }); }
           }
         } catch (e) {}
       }
     }
+    candCache = out;
+    candTime = now;
     return out;
   }
 
@@ -358,7 +363,29 @@
     return true;
   }
 
+  var VER = '1.0.5', hudEl = null;
+  function hudShow(txt) {
+    if (!document.body) { return; }
+    if (!hudEl) {
+      hudEl = document.createElement('div');
+      hudEl.id = '__ss_hud';
+      hudEl.style.cssText = 'position:fixed;left:10px;bottom:10px;z-index:2147483647;' +
+        'background:rgba(0,0,0,.72);color:#ffb04d;font:13px monospace;padding:6px 9px;' +
+        'border-radius:6px;pointer-events:none';
+      document.body.appendChild(hudEl);
+    }
+    hudEl.textContent = txt;
+  }
+  function hud(code) {
+    var n = 0;
+    try { n = candidates().length; } catch (e) {}
+    hudShow('SiteShield ' + VER + ' · tasto ' + code + ' · riquadri ' + n + ' · blocchi ' + count);
+  }
+  setTimeout(function () { hudShow('SiteShield ' + VER + ' attivo'); }, 1200);
+  setTimeout(function () { hudShow('SiteShield ' + VER + ' attivo · frecce per navigare'); }, 3500);
+
   function handleKey(code) {
+    try { hud(code); } catch (e) {}
     var w = window.innerWidth || 1280, h = window.innerHeight || 720;
     if (code === 33 || code === 427) { window.scrollBy(0, -h * 0.8); return true; }
     if (code === 34 || code === 428) { window.scrollBy(0, h * 0.8); return true; }
