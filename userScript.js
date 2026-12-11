@@ -1,0 +1,237 @@
+// SiteShield — userscript iniettato nel sito da TizenBrew (packageType: "mods").
+// Blocca popup, richieste e elementi pubblicitari senza bisogno di API di sistema:
+// opera dentro la pagina, dove TizenBrew ci fa entrare a document_start.
+// ES5 volutamente: deve girare anche su Chromium vecchi (Tizen 5/6).
+(function () {
+  if (window.__siteShieldInstalled) { return; }
+  window.__siteShieldInstalled = true;
+
+  var BLOCK = [
+    'doubleclick.net', 'googlesyndication.com', 'googleadservices.com',
+    'googletagservices.com', 'googletagmanager.com', 'google-analytics.com',
+    'adservice.google.com', '2mdn.net', 'adnxs.com', 'adsrvr.org',
+    'adsafeprotected.com', 'amazon-adsystem.com', 'appnexus.com', 'bidswitch.net',
+    'pubmatic.com', 'rubiconproject.com', 'openx.net', 'casalemedia.com',
+    'smartadserver.com', '33across.com', 'sharethrough.com', 'teads.tv',
+    'spotxchange.com', 'advertising.com', 'contextweb.com', 'improvedigital.com',
+    'sovrn.com', 'lijit.com', 'gumgum.com', 'districtm.io', 'yieldmo.com',
+    'media.net', 'adform.net', 'criteo.com', 'criteo.net', 'moatads.com',
+    'zqtk.net', 'mathtag.com', 'taboola.com', 'taboolanews.com', 'outbrain.com',
+    'zergnet.com', 'revcontent.com', 'mgid.com', 'dable.io', 'contentexchange.me',
+    'propellerads.com', 'propellerclick.com', 'onclickads.net', 'popads.net',
+    'popcash.net', 'popmyads.com', 'exoclick.com', 'exosrv.com', 'juicyads.com',
+    'trafficjunky.com', 'trafficfactory.biz', 'adsterra.com', 'hilltopads.net',
+    'clickadu.com', 'onclckds.com', 'onclckmn.com', 'adcash.com', 'clickaine.com',
+    'a-ads.com', 'coinzilla.io', 'cointraffic.io', 'ad-maven.com', 'admaven.com',
+    'adpushup.com', 'bidvertiser.com', 'vidoomy.com', 'adspyglass.com',
+    'tsyndicate.com', 'scorecardresearch.com', 'quantserve.com', 'hotjar.com',
+    'mixpanel.com', 'segment.io', 'segment.com', 'fullstory.com', 'clarity.ms',
+    'connect.facebook.net', 'analytics.tiktok.com', 'bat.bing.com',
+    'adsymptotic.com', 'krxd.net', 'bluekai.com', 'demdex.net',
+    'googlesyndication.cn', 'yandex-ads.com', 'adfox.ru', 'rtbhouse.com'
+  ];
+
+  var count = 0;
+  function log(msg) { try { console.log('[SiteShield] ' + msg); } catch (e) {} }
+
+  function isBlockedHost(h) {
+    if (!h) { return false; }
+    h = String(h).toLowerCase();
+    for (var i = 0; i < BLOCK.length; i++) {
+      var d = BLOCK[i];
+      if (h === d) { return true; }
+      if (h.length > d.length && h.charAt(h.length - d.length - 1) === '.' && h.slice(-d.length) === d) { return true; }
+    }
+    return false;
+  }
+
+  function hostOf(u) {
+    if (!u) { return ''; }
+    try { return new URL(String(u), location.href).hostname; } catch (e) { return ''; }
+  }
+
+  // 2) livelli di blocco per path: cattura gli annunci serviti dallo stesso dominio
+  //    del sito (es. /ads/, /adserver/, /popunder, /prebid, /vast). Solo token espliciti.
+  var AD_PATH = /(^|[\/._-])(ads?|adv|advert|adserver|adframe|adzone|popunder|popup|prebid|vast|interstitial|preroll|sponsor)([\/._-]|$)/i;
+  function pathIsAd(u) {
+    if (!u) { return false; }
+    var path;
+    try { path = new URL(String(u), location.href).pathname; } catch (e) { return false; }
+    var last = path.lastIndexOf('/');
+    var tail = last > -1 ? path.slice(last) : path;
+    // non toccare i file media veri (video/audio), anche se il path contiene "ad"
+    if (/\.(mp4|m4s|m3u8|mpd|ts|webm|m4a|mp3|aac)$/i.test(tail)) { return false; }
+    return AD_PATH.test(path);
+  }
+
+  function urlBlocked(u) {
+    if (isBlockedHost(hostOf(u))) { return true; }
+    return pathIsAd(u);
+  }
+
+  // 1) popup: bloccati se verso un dominio in lista o senza gesto reale dell'utente
+  var lastGesture = 0;
+  var gestures = ['pointerdown', 'mousedown', 'click', 'keydown', 'touchstart'];
+  for (var g = 0; g < gestures.length; g++) {
+    window.addEventListener(gestures[g], function () { lastGesture = Date.now(); }, true);
+  }
+  var origOpen = window.open;
+  window.open = function (u) {
+    if (urlBlocked(u) || (Date.now() - lastGesture) > 1500) {
+      count++;
+      log('popup bloccato: ' + String(u));
+      return null;
+    }
+    return origOpen.apply(window, arguments);
+  };
+
+  // 2) fetch
+  if (window.fetch) {
+    var origFetch = window.fetch;
+    window.fetch = function (input) {
+      var u = (typeof input === 'string') ? input : (input && input.url);
+      if (urlBlocked(u)) {
+        count++;
+        log('fetch bloccato: ' + u);
+        return Promise.reject(new TypeError('SiteShield: richiesta bloccata (' + u + ')'));
+      }
+      return origFetch.apply(this, arguments);
+    };
+  }
+
+  // 3) XMLHttpRequest
+  var origXhrOpen = XMLHttpRequest.prototype.open;
+  XMLHttpRequest.prototype.open = function (m, u) {
+    if (urlBlocked(u)) { count++; this.__ssBlocked = true; log('xhr bloccato: ' + u); }
+    return origXhrOpen.apply(this, arguments);
+  };
+  var origXhrSend = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function () {
+    if (this.__ssBlocked) { try { this.abort(); } catch (e) {} return; }
+    return origXhrSend.apply(this, arguments);
+  };
+
+  // 4) sendBeacon
+  if (navigator.sendBeacon) {
+    var origBeacon = navigator.sendBeacon.bind(navigator);
+    navigator.sendBeacon = function (u) {
+      if (urlBlocked(u)) { count++; return false; }
+      return origBeacon.apply(null, arguments);
+    };
+  }
+
+  // 5) blocco alla sorgente: interetto src/href/data sia sulla proprietà sia su setAttribute.
+  //    (rimuovere l'elemento dopo l'inserimento non basta: il caricamento e' gia' partito)
+  function guardProp(proto, prop) {
+    try {
+      var desc = Object.getOwnPropertyDescriptor(proto, prop);
+      if (!desc || !desc.set || !desc.get) { return; }
+      Object.defineProperty(proto, prop, {
+        configurable: true,
+        enumerable: desc.enumerable,
+        get: desc.get,
+        set: function (v) {
+          if (urlBlocked(v)) {
+            count++;
+            log('bloccato ' + prop + ': ' + v);
+            return;                       // nessuna assegnazione => nessun caricamento
+          }
+          desc.set.call(this, v);
+        }
+      });
+    } catch (e) {}
+  }
+  guardProp(HTMLScriptElement.prototype, 'src');
+  guardProp(HTMLIFrameElement.prototype, 'src');
+  guardProp(HTMLImageElement.prototype, 'src');
+  guardProp(HTMLLinkElement.prototype, 'href');
+  guardProp(HTMLEmbedElement.prototype, 'src');
+  guardProp(HTMLObjectElement.prototype, 'data');
+  if (window.HTMLSourceElement) { guardProp(HTMLSourceElement.prototype, 'src'); }
+
+  var origSetAttribute = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function (name, value) {
+    var n = String(name || '').toLowerCase();
+    if ((n === 'src' || n === 'href' || n === 'data') && urlBlocked(value)) {
+      count++;
+      log('attributo bloccato ' + n + '=' + value);
+      return;
+    }
+    return origSetAttribute.apply(this, arguments);
+  };
+
+  // 6) rete di sicurezza: elementi gia' nel DOM o inseriti dal parser
+  var ATTR = { SCRIPT: 'src', IFRAME: 'src', IMG: 'src', LINK: 'href', EMBED: 'src', OBJECT: 'data', SOURCE: 'src' };
+  var SEL = 'script,iframe,img,link,embed,object,source';
+
+  function kill(el) {
+    try {
+      count++;
+      if (el.tagName === 'SCRIPT') { el.type = 'javascript/blocked'; }
+      el.removeAttribute('src');
+      el.removeAttribute('href');
+      el.removeAttribute('data');
+      if (el.parentNode) { el.parentNode.removeChild(el); }
+      log('elemento rimosso: ' + el.tagName);
+    } catch (e) {}
+  }
+
+  function sweep(root) {
+    if (!root || !root.querySelectorAll) { return; }
+    var nodes = root.querySelectorAll(SEL);
+    for (var i = 0; i < nodes.length; i++) {
+      var el = nodes[i];
+      var a = ATTR[el.tagName];
+      if (a && urlBlocked(el.getAttribute(a))) { kill(el); }
+    }
+  }
+
+  sweep(document);
+
+  var mo = new MutationObserver(function (muts) {
+    for (var i = 0; i < muts.length; i++) {
+      var m = muts[i];
+      if (m.type === 'attributes' && m.target) {
+        var at = ATTR[m.target.tagName];
+        if (at && urlBlocked(m.target.getAttribute(at))) { kill(m.target); }
+        continue;
+      }
+      var added = m.addedNodes || [];
+      for (var j = 0; j < added.length; j++) {
+        var n = added[j];
+        if (!n || n.nodeType !== 1) { continue; }
+        var a2 = ATTR[n.tagName];
+        if (a2 && urlBlocked(n.getAttribute(a2))) { kill(n); continue; }
+        sweep(n);
+      }
+    }
+  });
+
+  (function startObserver() {
+    if (document.documentElement) {
+      mo.observe(document.documentElement, {
+        childList: true, subtree: true, attributes: true,
+        attributeFilter: ['src', 'href', 'data']
+      });
+      log('attivo (' + BLOCK.length + ' domini)');
+    } else {
+      setTimeout(startObserver, 10);
+    }
+  })();
+
+  // 6) cosmetico: contenitori pubblicitari vuoti comuni
+  var CSS = '.adsbox,.ad-slot,.ad-container,[id^="google_ads"],[id^="div-gpt-ad"],' +
+            'ins.adsbygoogle,iframe[src*="doubleclick"],iframe[src*="googlesyndication"]' +
+            '{display:none!important;height:0!important;width:0!important}';
+  try {
+    var st = document.createElement('style');
+    st.type = 'text/css';
+    st.appendChild(document.createTextNode(CSS));
+    (document.head || document.documentElement).appendChild(st);
+  } catch (e) {}
+
+  window.__siteShield = {
+    blocked: function () { return count; },
+    domains: BLOCK.length
+  };
+})();

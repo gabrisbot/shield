@@ -1,0 +1,21 @@
+{
+  "name": "media-shield",
+  "appName": "SiteShield",
+  "version": "1.0.0",
+  "description": "Ad and popup blocker (TizenBrew mods module)",
+  "packageType": "mods",
+  "websiteURL": "https://streamingcommunityz.place/",
+  "main": "userScript.js",
+  "keys": [
+    "MediaPlayPause",
+    "MediaPlay",
+    "MediaPause",
+    "MediaStop",
+    "MediaFastForward",
+    "MediaRewind",
+    "MediaTrackNext",
+    "MediaTrackPrevious"
+  ],
+  "evaluateScriptOnDocumentStart": true,
+  "license": "MIT"
+}
