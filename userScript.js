@@ -231,10 +231,75 @@
     (document.head || document.documentElement).appendChild(st);
   } catch (e) {}
 
+  // 7) cursore virtuale: frecce muovono il puntatore, OK clicca sull'elemento sotto
+  var curX = 0, curY = 0, curEl = null;
+  function ensureCursor() {
+    if (curEl && curEl.parentNode) { return curEl; }
+    if (!document.body) { return null; }
+    curEl = document.createElement('div');
+    curEl.id = '__ss_cursor';
+    curEl.style.cssText = 'position:fixed;left:0;top:0;width:20px;height:20px;' +
+      'margin:-10px 0 0 -10px;border-radius:50%;border:2px solid #fff;' +
+      'background:rgba(255,140,0,.55);z-index:2147483647;pointer-events:none;' +
+      'box-shadow:0 0 6px #000';
+    document.body.appendChild(curEl);
+    return curEl;
+  }
+  function drawCursor() {
+    if (!curEl) { return; }
+    curEl.style.left = curX + 'px';
+    curEl.style.top = curY + 'px';
+  }
+  function initPos() {
+    if (!curX && !curY) {
+      curX = Math.round((window.innerWidth || 1280) / 2);
+      curY = Math.round((window.innerHeight || 720) / 2);
+    }
+  }
+  function clickAt(x, y) {
+    var el = document.elementFromPoint(x, y);
+    if (!el) { return false; }
+    var o = { bubbles: true, cancelable: true, clientX: x, clientY: y, view: window };
+    var names = ['mousemove', 'mousedown', 'mouseup'];
+    for (var i = 0; i < names.length; i++) {
+      try { el.dispatchEvent(new MouseEvent(names[i], o)); } catch (e) {}
+    }
+    try { if (typeof el.click === 'function') { el.click(); } } catch (e) {}
+    return true;
+  }
+  function handleKey(code) {
+    ensureCursor();
+    initPos();
+    var step = 24;
+    if (code === 37) { curX -= step; }
+    else if (code === 39) { curX += step; }
+    else if (code === 38) { curY -= step; }
+    else if (code === 40) { curY += step; }
+    else if (code === 13 || code === 32) { return clickAt(curX, curY); }
+    else { return false; }
+    var w = window.innerWidth || 1280, h = window.innerHeight || 720;
+    curX = Math.max(0, Math.min(w - 1, curX));
+    curY = Math.max(0, Math.min(h - 1, curY));
+    drawCursor();
+    return true;
+  }
+  window.addEventListener('keydown', function (e) {
+    var c = e.keyCode || e.which;
+    if (handleKey(c)) {
+      try { e.preventDefault(); e.stopPropagation(); } catch (e2) {}
+    }
+  }, true);
+  window.addEventListener('mousemove', function (ev) {
+    if (ev && ev.isTrusted && curEl) { curEl.style.display = 'none'; }
+  }, true);
+
   window.__siteShield = {
     blocked: function () { return count; },
-    domains: BLOCK.length
+    domains: BLOCK.length,
+    keys: handleKey,
+    pos: function () { return [curX, curY]; }
   };
+
   } catch (e) {
     try { console.log('[SiteShield] filtro parziale, errore:', e && e.message ? e.message : e); } catch (e2) {}
   }
