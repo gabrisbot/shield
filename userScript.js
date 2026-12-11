@@ -271,13 +271,19 @@
     ensureCursor();
     initPos();
     var step = 24;
+    var w = window.innerWidth || 1280, h = window.innerHeight || 720;
+    if (code === 33 || code === 427) { window.scrollBy(0, -h * 0.8); return true; }
+    if (code === 34 || code === 428) { window.scrollBy(0, h * 0.8); return true; }
     if (code === 37) { curX -= step; }
     else if (code === 39) { curX += step; }
-    else if (code === 38) { curY -= step; }
-    else if (code === 40) { curY += step; }
+    else if (code === 38) {
+      if (curY - step < 0) { window.scrollBy(0, -120); } else { curY -= step; }
+    }
+    else if (code === 40) {
+      if (curY + step > h - 1) { window.scrollBy(0, 120); } else { curY += step; }
+    }
     else if (code === 13 || code === 32) { return clickAt(curX, curY); }
     else { return false; }
-    var w = window.innerWidth || 1280, h = window.innerHeight || 720;
     curX = Math.max(0, Math.min(w - 1, curX));
     curY = Math.max(0, Math.min(h - 1, curY));
     drawCursor();
