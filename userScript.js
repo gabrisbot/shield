@@ -362,7 +362,7 @@
     return true;
   }
 
-  var VER = '1.0.6', hudEl = null, presses = 0, tileCount = 0;
+  var VER = '1.0.7', hudEl = null, presses = 0, tileCount = 0;
   function hudShow(txt) {
     if (!document.body) { return; }
     if (!hudEl || !hudEl.parentNode) {
@@ -375,7 +375,17 @@
     }
     hudEl.textContent = txt;
   }
-  setTimeout(function () { if (!presses) { hudShow('SiteShield ' + VER + ' · frecce per navigare'); } }, 1200);
+  function showWaiting() {
+    if (presses) { return; }
+    var active = document.activeElement;
+    var focused = document.hasFocus && document.hasFocus();
+    hudShow('SiteShield ' + VER + ' · nessun tasto · focus ' + (focused ? 'sì' : 'no') +
+      (active ? ' / ' + active.tagName : ''));
+  }
+  setTimeout(showWaiting, 1200);
+  window.addEventListener('focus', showWaiting);
+  window.addEventListener('blur', showWaiting);
+  document.addEventListener('focusin', showWaiting);
 
   function handleKey(code) {
     var w = window.innerWidth || 1280, h = window.innerHeight || 720;
@@ -415,16 +425,29 @@
 
   var namedKeys = {ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40,
     Left: 37, Up: 38, Right: 39, Down: 40, Enter: 13, PageUp: 33, PageDown: 34};
-  window.addEventListener('keydown', function (e) {
-    var c = namedKeys[e.key] || e.keyCode || e.which;
-    if (c !== 13 && c !== 32 && c !== 33 && c !== 34 && c !== 427 && c !== 428 && !(c >= 37 && c <= 40)) { return; }
-    if (e.target && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName))) { return; }
+  var lastDown = {};
+  function onRemoteKey(e) {
+    var raw = e.keyCode || e.which || 0;
+    var c = namedKeys[e.key] || namedKeys[e.code] || namedKeys[e.keyIdentifier] || raw;
+    var arrow = c >= 37 && c <= 40;
+    var known = arrow || c === 13 || c === 32 || c === 33 || c === 34 || c === 427 || c === 428;
+    var editable = e.target && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
+    var isUp = e.type === 'keyup', now = Date.now();
+    var paired = isUp && lastDown[c] && now - lastDown[c] < 10000;
+    if (known) {
+      if (isUp) { delete lastDown[c]; } else { lastDown[c] = now; }
+    }
     var handled = false;
-    try { handled = (e.repeat && (c === 13 || c === 32)) || handleKey(c); } catch (err) { log(String(err)); }
+    if (known && !editable && (!isUp || (arrow && !paired))) {
+      try { handled = (e.repeat && (c === 13 || c === 32)) || handleKey(c); } catch (err) { log(String(err)); }
+    }
     if (handled) { e.preventDefault(); e.stopPropagation(); }
     presses++;
-    hudShow('SiteShield ' + VER + ' · tasto ' + c + ' (#' + presses + ') · riquadri ' + tileCount + ' · blocchi ' + count);
-  }, true);
+    hudShow('SiteShield ' + VER + ' · ' + e.type + ' ' + c + ' (#' + presses + ') · ' +
+      (editable ? 'campo attivo' : !known ? 'non mappato' : 'riquadri ' + tileCount));
+  }
+  window.addEventListener('keydown', onRemoteKey, true);
+  window.addEventListener('keyup', onRemoteKey, true);
   window.addEventListener('mousemove', function (ev) {
     if (ev && ev.isTrusted) { showCursor(false); }
   }, true);
