@@ -189,23 +189,52 @@
 
   sweep(document);
 
-  var mo = new MutationObserver(function (muts) {
-    for (var i = 0; i < muts.length; i++) {
-      var m = muts[i];
-      if (m.type === 'attributes' && m.target) {
-        var at = ATTR[m.target.tagName];
-        if (at && urlBlocked(m.target.getAttribute(at))) { kill(m.target); }
+  // Never remove nodes from the observer callback itself: a site that
+  // immediately replaces them can otherwise keep the microtask queue busy forever.
+  var pending = [], batchIndex = 0, recordIndex = 0, nodeIndex = 0, sweepTimer = null;
+  function scheduleSweep() {
+    if (sweepTimer === null) { sweepTimer = setTimeout(flushSweep, 150); }
+  }
+  function flushSweep() {
+    sweepTimer = null;
+    var steps = 0, until = Date.now() + 8;
+    while (batchIndex < pending.length && steps++ < 60 && Date.now() < until) {
+      var batch = pending[batchIndex];
+      if (recordIndex >= batch.length) {
+        pending[batchIndex++] = null;
+        recordIndex = 0;
         continue;
       }
-      var added = m.addedNodes || [];
-      for (var j = 0; j < added.length; j++) {
-        var n = added[j];
-        if (!n || n.nodeType !== 1) { continue; }
+      var m = batch[recordIndex];
+      if (m.type === 'attributes' && m.target) {
+        var at = ATTR[m.target.tagName];
+        if (at && document.documentElement.contains(m.target) && urlBlocked(m.target.getAttribute(at))) { kill(m.target); }
+        recordIndex++;
+        continue;
+      }
+      var added = m.addedNodes;
+      if (!added || nodeIndex >= added.length) {
+        recordIndex++;
+        nodeIndex = 0;
+      } else {
+        var n = added[nodeIndex++];
+        if (!n || n.nodeType !== 1 || !document.documentElement.contains(n)) { continue; }
         var a2 = ATTR[n.tagName];
         if (a2 && urlBlocked(n.getAttribute(a2))) { kill(n); continue; }
         sweep(n);
       }
     }
+    if (batchIndex >= pending.length) {
+      pending = [];
+      batchIndex = 0;
+    } else {
+      if (batchIndex >= 64) { pending = pending.slice(batchIndex); batchIndex = 0; }
+      scheduleSweep();
+    }
+  }
+  var mo = new MutationObserver(function (muts) {
+    pending.push(muts);
+    scheduleSweep();
   });
 
   (function startObserver() {
@@ -362,7 +391,8 @@
     return true;
   }
 
-  var VER = '1.0.7', hudEl = null, presses = 0, tileCount = 0;
+  var VER = '1.0.8', hudEl = null, presses = 0, tileCount = 0;
+  var ticks = 0, lastKeyStatus = 'nessun tasto';
   function hudShow(txt) {
     if (!document.body) { return; }
     if (!hudEl || !hudEl.parentNode) {
@@ -375,17 +405,14 @@
     }
     hudEl.textContent = txt;
   }
-  function showWaiting() {
-    if (presses) { return; }
+  function refreshHud() {
     var active = document.activeElement;
     var focused = document.hasFocus && document.hasFocus();
-    hudShow('SiteShield ' + VER + ' · nessun tasto · focus ' + (focused ? 'sì' : 'no') +
+    hudShow('SiteShield ' + VER + ' · ' + lastKeyStatus + ' · attivo ' + ticks +
+      ' · focus ' + (focused ? 'sì' : 'no') +
       (active ? ' / ' + active.tagName : ''));
   }
-  setTimeout(showWaiting, 1200);
-  window.addEventListener('focus', showWaiting);
-  window.addEventListener('blur', showWaiting);
-  document.addEventListener('focusin', showWaiting);
+  setInterval(function () { ticks++; refreshHud(); }, 1000);
 
   function handleKey(code) {
     var w = window.innerWidth || 1280, h = window.innerHeight || 720;
@@ -443,8 +470,9 @@
     }
     if (handled) { e.preventDefault(); e.stopPropagation(); }
     presses++;
-    hudShow('SiteShield ' + VER + ' · ' + e.type + ' ' + c + ' (#' + presses + ') · ' +
-      (editable ? 'campo attivo' : !known ? 'non mappato' : 'riquadri ' + tileCount));
+    lastKeyStatus = e.type + ' ' + c + ' (#' + presses + ') · ' +
+      (editable ? 'campo attivo' : !known ? 'non mappato' : 'riquadri ' + tileCount);
+    refreshHud();
   }
   window.addEventListener('keydown', onRemoteKey, true);
   window.addEventListener('keyup', onRemoteKey, true);
