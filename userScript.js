@@ -66,7 +66,9 @@
   }
 
   function urlBlocked(u) {
-    if (isBlockedHost(hostOf(u))) { return true; }
+    var host = hostOf(u);
+    if (isBlockedHost(host)) { return true; }
+    if (host === 'spbgc.com' && new URL(String(u), location.href).pathname === '/tag.min.js') { return true; }
     return pathIsAd(u);
   }
 
@@ -391,7 +393,7 @@
     return true;
   }
 
-  var VER = '1.0.8', hudEl = null, presses = 0, tileCount = 0;
+  var VER = '1.0.9', hudEl = null, presses = 0, tileCount = 0;
   var ticks = 0, lastKeyStatus = 'nessun tasto';
   function hudShow(txt) {
     if (!document.body) { return; }
